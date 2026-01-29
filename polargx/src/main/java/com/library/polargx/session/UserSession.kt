@@ -7,6 +7,7 @@ import com.library.polargx.data.tracking.TrackingRepository
 import com.library.polargx.data.tracking.remote.update_user.UpdateUserRequest
 import com.library.polargx.extension.isConnection
 import com.library.polargx.helpers.ApiError
+import com.library.polargx.helpers.DateTimeUtils
 import com.library.polargx.helpers.Logger
 import com.library.polargx.helpers.SystemInfo
 import com.library.polargx.models.TrackEventModel
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+import java.util.Calendar
 
 /**
  * Purpose: create user if needed by calling UpdateUser api.
@@ -177,17 +179,32 @@ data class UserSession(
     suspend fun setPushToken(context: Context?, pushToken: PushToken?) =
         withContext(Dispatchers.IO) {
             if (!isValid) return@withContext
-
+            var deviceInfo = SystemInfo.getTrackingDeviceInfo(context = context)?.toMutableMap() ?: mutableMapOf()
             registerPushWorker.set(
                 RegisterPushModel.from(
                     organizationUnid = organizationUnid,
                     userUnid = userID,
                     bundleID = packageName,
                     pushToken = pushToken,
-                    data = SystemInfo.getTrackingDeviceInfo(context = context)
+                    data = deviceInfo
                 )
             )
             registerPushWorker.startToRegisterPushToken()
+            deviceInfo["lastUpdated"] =  DateTimeUtils.calendarToString(
+                source = Calendar.getInstance(),
+                format = PolarConstants.DateTime.BackendDateTimeMsFormat,
+                timeZone = PolarConstants.DateTime.utcTimeZone,
+            )
+            when(pushToken){
+                is PushToken.GCM -> deviceInfo["GcmToken"] = pushToken.token
+                else -> {}
+            }
+
+            setAttributes(
+                mutableMapOf(
+                    "pushDevice" to deviceInfo
+                )
+            )
         }
 
     /**
