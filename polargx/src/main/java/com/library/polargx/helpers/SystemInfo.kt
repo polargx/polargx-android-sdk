@@ -21,6 +21,7 @@ object SystemInfo {
             "model" to context.getDeviceModel(),
             "SDKVersion" to context.getOsVersion(),
             "appVersion" to context.getAppVersion(),
+            "appBundleId" to context.packageName,
             "notificationEnabled" to context.isNotificationEnabled()
         )
     }
