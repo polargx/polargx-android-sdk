@@ -124,18 +124,22 @@ private class InternalPolarApp(
 
     fun startInitializingApp() {
         CoroutineScope(Dispatchers.Main).launch {
-            startTrackingAppLifeCycle()
+            try {
+                startTrackingAppLifeCycle()
 
-            deregisterPushQueue = DeregisterPushQueue(
-                packageName = getPackageName(),
-                organizationUnid = appId,
-                file = appDirectory.file("pending_users_deregister_push.json"),
-            )
+                deregisterPushQueue = DeregisterPushQueue(
+                    packageName = getPackageName(),
+                    organizationUnid = appId,
+                    file = appDirectory.file("pending_users_deregister_push.json"),
+                )
 
-            val pendingEventFiles = FileStorage
-                .listFiles(appDirectory)
-                .filter { it.startsWith("events_") }
-            startResolvingPendingEvents(pendingEventFiles)
+                val pendingEventFiles = FileStorage
+                    .listFiles(appDirectory)
+                    .filter { it.startsWith("events_") }
+                startResolvingPendingEvents(pendingEventFiles)
+            } catch (e: Exception) {
+                Logger.e(TAG, "startInitializingApp: $e")
+            }
         }
     }
 
@@ -197,64 +201,68 @@ private class InternalPolarApp(
 
     private fun setUser(userID: String?, attributes: Map<String, Any?>?) {
         CoroutineScope(Dispatchers.Main).launch {
-            currentUserSession?.let { userSession ->
-                if (userSession.userID != userID) {
-                    currentUserSession = null
-                    otherUserSessions.add(userSession)
+            try {
+                currentUserSession?.let { userSession ->
+                    if (userSession.userID != userID) {
+                        currentUserSession = null
+                        otherUserSessions.add(userSession)
 
-                    userSession.invalidate()
+                        userSession.invalidate()
 
-                    deregisterPushQueue?.push(userSession.userID)
-                    deregisterPushQueue?.startDeregisteringPushIfNeeded()
+                        deregisterPushQueue?.push(userSession.userID)
+                        deregisterPushQueue?.startDeregisteringPushIfNeeded()
+                    }
                 }
-            }
 
-            var events = mutableListOf<UntrackedEvent>()
-            var pushToken: PushToken? = null
-            if (currentUserSession == null && userID != null) {
-                val name = "events_${Date().time}_${UUID.randomUUID()}.json"
-                val file = appDirectory.file(name)
-                Logger.d(TAG, "TrackingEvents stored in `${file.absolutePath}`")
+                var events = mutableListOf<UntrackedEvent>()
+                var pushToken: PushToken? = null
+                if (currentUserSession == null && userID != null) {
+                    val name = "events_${Date().time}_${UUID.randomUUID()}.json"
+                    val file = appDirectory.file(name)
+                    Logger.d(TAG, "TrackingEvents stored in `${file.absolutePath}`")
 
-                events = pendingEvents
-                pendingEvents = arrayListOf()
-                pendingEvents.ensureCapacity(pendingEventsCapacity)
+                    events = pendingEvents
+                    pendingEvents = arrayListOf()
+                    pendingEvents.ensureCapacity(pendingEventsCapacity)
 
-                pushToken = currentPushToken
+                    pushToken = currentPushToken
 
-                val sessionStartedAt = Calendar.getInstance()
-                val sessionStartedAtStr = DateTimeUtils.calendarToString(
-                    source = sessionStartedAt,
-                    format = PolarConstants.DateTime.BackendDateTimeMsFormat,
-                    timeZone = PolarConstants.DateTime.utcTimeZone,
-                )
-                currentUserSession = UserSession(
-                    organizationUnid = appId,
-                    packageName = getPackageName(),
-                    userID = userID,
-                    trackingFileStorage = file,
-                    sessionStartedAt = sessionStartedAtStr
-                )
-                currentUserSession?.track(
-                    listOf(
-                        TrackEventModel(
-                            organizationUnid = appId,
-                            userID = userID,
-                            eventName = PolarConstants.InternalEvent.USER_SESSION_START,
-                            eventTime = sessionStartedAtStr,
-                            data = mutableMapOf()
+                    val sessionStartedAt = Calendar.getInstance()
+                    val sessionStartedAtStr = DateTimeUtils.calendarToString(
+                        source = sessionStartedAt,
+                        format = PolarConstants.DateTime.BackendDateTimeMsFormat,
+                        timeZone = PolarConstants.DateTime.utcTimeZone,
+                    )
+                    currentUserSession = UserSession(
+                        organizationUnid = appId,
+                        packageName = getPackageName(),
+                        userID = userID,
+                        trackingFileStorage = file,
+                        sessionStartedAt = sessionStartedAtStr
+                    )
+                    currentUserSession?.track(
+                        listOf(
+                            TrackEventModel(
+                                organizationUnid = appId,
+                                userID = userID,
+                                eventName = PolarConstants.InternalEvent.USER_SESSION_START,
+                                eventTime = sessionStartedAtStr,
+                                data = mutableMapOf()
+                            )
                         )
                     )
-                )
+                }
+                currentUserSession?.trackEvents(events)
+                pushToken?.let {
+                    currentUserSession?.setPushToken(
+                        context = application,
+                        pushToken = pushToken
+                    )
+                }
+                currentUserSession?.setAttributes(attributes ?: emptyMap())
+            } catch (e: Exception) {
+                Logger.e(TAG, "setUser: $e")
             }
-            currentUserSession?.trackEvents(events)
-            pushToken?.let {
-                currentUserSession?.setPushToken(
-                    context = application,
-                    pushToken = pushToken
-                )
-            }
-            currentUserSession?.setAttributes(attributes ?: emptyMap())
         }
     }
 
@@ -266,36 +274,42 @@ private class InternalPolarApp(
     }
 
     private fun setPushToken(pushToken: PushToken) {
-        CoroutineScope(Dispatchers.IO).launch {
-            currentPushToken = pushToken
-            currentUserSession?.let { userSession ->
-                withContext(Dispatchers.IO) {
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                currentPushToken = pushToken
+                currentUserSession?.let { userSession ->
                     userSession.setPushToken(
                         context = application,
                         pushToken = pushToken
                     )
                 }
+                deregisterPushQueue?.setPushToken(pushToken)
+            } catch (e: Exception) {
+                Logger.e(TAG, "setPushToken: $e")
             }
-            deregisterPushQueue?.setPushToken(pushToken)
         }
     }
 
     override fun trackEvent(name: String, attributes: Map<String, Any?>) {
-        CoroutineScope(Dispatchers.IO).launch {
-            val date = DateTimeUtils.dateToString(
-                source = Date(),
-                format = PolarConstants.DateTime.BackendDateTimeMsFormat,
-                timeZone = PolarConstants.DateTime.utcTimeZone,
-            )
-            val userSession = currentUserSession
-            if (userSession != null) {
-                val events = listOf(UntrackedEvent(name, date, attributes))
-                userSession.trackEvents(events)
-            } else {
-                if (pendingEvents.size == pendingEventsCapacity) {
-                    pendingEvents.removeAt(0)
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val date = DateTimeUtils.dateToString(
+                    source = Date(),
+                    format = PolarConstants.DateTime.BackendDateTimeMsFormat,
+                    timeZone = PolarConstants.DateTime.utcTimeZone,
+                )
+                val userSession = currentUserSession
+                if (userSession != null) {
+                    val events = listOf(UntrackedEvent(name, date, attributes))
+                    userSession.trackEvents(events)
+                } else {
+                    if (pendingEvents.size == pendingEventsCapacity) {
+                        pendingEvents.removeAt(0)
+                    }
+                    pendingEvents.add(UntrackedEvent(name, date, attributes))
                 }
-                pendingEvents.add(UntrackedEvent(name, date, attributes))
+            } catch (e: Exception) {
+                Logger.e(TAG, "trackEvent: $e")
             }
         }
     }
