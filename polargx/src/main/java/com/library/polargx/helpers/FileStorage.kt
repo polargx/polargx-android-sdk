@@ -14,7 +14,8 @@ data class FileStorage(val file: File) {
             return try {
                 directory.file.list()?.toList() ?: emptyList()
             } catch (e: Exception) {
-                throw RuntimeException("Error listing files in directory ${directory.file}: ${e.message}")
+                Log.e(TAG, "Error listing files in directory ${directory.file}: ${e.message}")
+                emptyList()
             }
         }
 
@@ -24,7 +25,7 @@ data class FileStorage(val file: File) {
                 try {
                     targetFile.delete()
                 } catch (e: Exception) {
-                    throw RuntimeException("Error deleting file ${targetFile.path}: ${e.message}")
+                    Log.e(TAG, "Error deleting file ${targetFile.path}: ${e.message}")
                 }
             }
         }
