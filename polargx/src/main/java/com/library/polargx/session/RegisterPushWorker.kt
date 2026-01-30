@@ -111,8 +111,12 @@ class RegisterPushWorker() : KoinComponent {
             scheduledRetryRegisteringPushTokenWorkItem?.cancel()
         }
         scheduledRetryRegisteringPushTokenWorkItem = CoroutineScope(Dispatchers.IO).launch {
-            delay(timeMillis = durationInMillis)
-            startToRegisterPushToken()
+            try {
+                delay(timeMillis = durationInMillis)
+                startToRegisterPushToken()
+            } catch (e: Exception) {
+                Logger.e(TAG, "scheduleTaskToRetryRegisterPushToken: $e")
+            }
         }
     }
 }
