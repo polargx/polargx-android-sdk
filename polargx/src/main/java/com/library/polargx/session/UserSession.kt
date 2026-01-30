@@ -169,8 +169,12 @@ data class UserSession(
             scheduledRetryUpdatingUserWorkItem?.cancel()
         }
         scheduledRetryUpdatingUserWorkItem = CoroutineScope(Dispatchers.IO).launch {
-            delay(timeMillis = durationInMillis)
-            startToUpdateUser(immediate = false)
+            try {
+                delay(timeMillis = durationInMillis)
+                startToUpdateUser(immediate = false)
+            } catch (e: Exception) {
+                Logger.e(TAG, "scheduleTaskToRetryUpdatingUser: $e")
+            }
         }
     }
 

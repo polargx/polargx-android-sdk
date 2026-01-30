@@ -74,7 +74,11 @@ open class ApiError : Exception() {
         companion object {
             fun fromJson(data: String?): ServerError {
                 if (data == null) return ServerError()
-                return JsonConfig.json.decodeFromString<ServerError>(data)
+                return try {
+                    JsonConfig.json.decodeFromString<ServerError>(data)
+                } catch (e: Exception) {
+                    ServerError()
+                }
             }
         }
     }
