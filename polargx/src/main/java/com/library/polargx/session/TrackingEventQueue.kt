@@ -30,6 +30,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
         const val TAG = ">>>PolarTrackingEventQueue"
     }
 
+    private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private val mTrackingRepository by inject<TrackingRepository>()
 
     private var scheduledRetrySendingEventsWorkItem: Job? = null
@@ -60,7 +61,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
      * If isReady sets to True, Events will be saved to disk, The queue is ready to send data to backend.
      * If isReady sets to False, Events is not saved to the disk.
      */
-    suspend fun setReady(newReady: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setReady(newReady: Boolean) = withContext(dispatcher) {
         val wasReady = isReady
         isReady = newReady
 
@@ -72,7 +73,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
     /**
      * Event still pushed to the queue if queue is not ready.
      */
-    suspend fun push(event: TrackEventModel) = withContext(Dispatchers.IO) {
+    suspend fun push(event: TrackEventModel) = withContext(dispatcher) {
         events.add(event)
         save()
     }
@@ -81,14 +82,14 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
         return events.firstOrNull()
     }
 
-    private suspend fun pop() = withContext(Dispatchers.IO) {
+    private suspend fun pop() = withContext(dispatcher) {
         if (events.isNotEmpty()) {
             events.removeAt(0)
             save()
         }
     }
 
-    private suspend fun save() = withContext(Dispatchers.IO) {
+    private suspend fun save() = withContext(dispatcher) {
         if (!isReady) return@withContext
 
         try {
@@ -96,7 +97,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
             val data = JsonConfig.json.encodeToString(cacheEvents)
             file?.writeText(data)
         } catch (e: Exception) {
-            error("??? $e")
+            Logger.e(TAG, "save: $e")
         }
     }
 
@@ -104,16 +105,20 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
         if (scheduledRetrySendingEventsWorkItem?.isActive == true) {
             scheduledRetrySendingEventsWorkItem?.cancel()
         }
-        scheduledRetrySendingEventsWorkItem = CoroutineScope(Dispatchers.IO).launch {
-            delay(timeMillis = durationInMillis)
-            sendEventsIfNeeded()
+        scheduledRetrySendingEventsWorkItem = CoroutineScope(dispatcher).launch {
+            try {
+                delay(timeMillis = durationInMillis)
+                sendEventsIfNeeded()
+            } catch (e: Exception) {
+                Logger.e(TAG, "scheduleTaskToRetryUpdatingUserEvents: $e")
+            }
         }
     }
 
     /**
      * Sending Event progress, Only one progress need to be ran at the time.
      */
-    suspend fun sendEventsIfNeeded() = withContext(Dispatchers.IO) {
+    suspend fun sendEventsIfNeeded() = withContext(dispatcher) {
         if (!isReady || isRunning) return@withContext
 
         scheduledRetrySendingEventsWorkItem?.cancel()

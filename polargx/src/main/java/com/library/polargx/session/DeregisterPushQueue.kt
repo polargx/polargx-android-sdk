@@ -34,6 +34,7 @@ class DeregisterPushQueue(
         const val TAG = ">>>PolarDeregisterPushQueue"
     }
 
+    private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private val mPushRepository by inject<PushRepository>()
     private var pushToken: PushToken? = null
 
@@ -65,7 +66,7 @@ class DeregisterPushQueue(
         startDeregisteringPushIfNeeded()
     }
 
-    suspend fun push(userUnid: String?) = withContext(Dispatchers.IO) {
+    suspend fun push(userUnid: String?) = withContext(dispatcher) {
         userUnids.add(userUnid)
         save()
     }
@@ -74,27 +75,27 @@ class DeregisterPushQueue(
         return userUnids.firstOrNull()
     }
 
-    private suspend fun pop() = withContext(Dispatchers.IO) {
+    private suspend fun pop() = withContext(dispatcher) {
         if (userUnids.isNotEmpty()) {
             userUnids.removeFirstOrNull()
             save()
         }
     }
 
-    private suspend fun save() = withContext(Dispatchers.IO) {
+    private suspend fun save() = withContext(dispatcher) {
         try {
             val cacheUserUnids = userUnids.toList()
             val data = JsonConfig.json.encodeToString(cacheUserUnids)
             file.writeText(data)
         } catch (e: Exception) {
-            error("??? $e")
+            Logger.e(TAG, "save: $e")
         }
     }
 
     /**
      * Deregistering FCM device token, Only one progress need to be ran at the time.
      */
-    suspend fun startDeregisteringPushIfNeeded() = withContext(Dispatchers.IO) {
+    suspend fun startDeregisteringPushIfNeeded() = withContext(dispatcher) {
         if (!isReady() || isRunning || pushToken == null) return@withContext
 
         scheduledRetryDeregisteringPushWorkItem?.cancel()
@@ -160,9 +161,13 @@ class DeregisterPushQueue(
         if (scheduledRetryDeregisteringPushWorkItem?.isActive == true) {
             scheduledRetryDeregisteringPushWorkItem?.cancel()
         }
-        scheduledRetryDeregisteringPushWorkItem = CoroutineScope(Dispatchers.IO).launch {
-            delay(timeMillis = durationInMillis)
-            startDeregisteringPushIfNeeded()
+        scheduledRetryDeregisteringPushWorkItem = CoroutineScope(dispatcher).launch {
+            try {
+                delay(timeMillis = durationInMillis)
+                startDeregisteringPushIfNeeded()
+            } catch (e: Exception) {
+                Logger.e(TAG, "scheduleTaskToRetryDeregisteringPush: $e")
+            }
         }
     }
 }
