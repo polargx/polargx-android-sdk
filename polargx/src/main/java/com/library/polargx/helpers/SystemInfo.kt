@@ -8,21 +8,33 @@ import com.library.polargx.extension.getOsVersion
 
 object SystemInfo {
 
+    private const val TAG = ">>>SystemInfo"
+
     fun Context?.isNotificationEnabled(): Boolean {
-        if (this == null) return false
-        return NotificationManagerCompat.from(this).areNotificationsEnabled()
+        return try {
+            if (this == null) return false
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        } catch (e: Exception) {
+            Logger.e(TAG, "isNotificationEnabled error: ${e.message}")
+            false
+        }
     }
 
     fun getTrackingDeviceInfo(context: Context?): Map<String, Any?>? {
-        if (context == null) return null
-        return mapOf(
-            "OSName" to "Android",
-            "OSVersion" to context.getOsVersion(),
-            "model" to context.getDeviceModel(),
-            "SDKVersion" to context.getOsVersion(),
-            "appVersion" to context.getAppVersion(),
-            "appBundleId" to context.packageName,
-            "notificationEnabled" to context.isNotificationEnabled()
-        )
+        return try {
+            if (context == null) return null
+            mapOf(
+                "OSName" to "Android",
+                "OSVersion" to context.getOsVersion(),
+                "model" to context.getDeviceModel(),
+                "SDKVersion" to context.getOsVersion(),
+                "appVersion" to context.getAppVersion(),
+                "appBundleId" to context.packageName,
+                "notificationEnabled" to context.isNotificationEnabled()
+            )
+        } catch (e: Exception) {
+            Logger.e(TAG, "getTrackingDeviceInfo error: ${e.message}")
+            null
+        }
     }
 }
