@@ -68,11 +68,15 @@ class TrackingPushEventQueue(
      * If isReady sets to False, Events is not saved to the disk.
      */
     suspend fun setReady(newReady: Boolean) = withContext(dispatcher) {
-        val wasReady = isReady
-        isReady = newReady
+        try {
+            val wasReady = isReady
+            isReady = newReady
 
-        if (!wasReady) {
-            save()
+            if (!wasReady) {
+                save()
+            }
+        } catch (e: Exception) {
+            Logger.e(TAG, "setReady error: ${e.message}")
         }
     }
 
@@ -80,8 +84,12 @@ class TrackingPushEventQueue(
      * Event still pushed to the queue if queue is not ready.
      */
     suspend fun push(event: PushEventModel) = withContext(dispatcher) {
-        events.add(event)
-        save()
+        try {
+            events.add(event)
+            save()
+        } catch (e: Exception) {
+            Logger.e(TAG, "push error: ${e.message}")
+        }
     }
 
     private fun willPop(): PushEventModel? {
@@ -125,54 +133,59 @@ class TrackingPushEventQueue(
      * Sending Event progress, Only one progress need to be ran at the time.
      */
     suspend fun sendEventsIfNeeded() = withContext(dispatcher) {
-        if (!isReady || isRunning) return@withContext
+        try {
+            if (!isReady || isRunning) return@withContext
 
-        scheduledRetrySendingEventsWorkItem?.cancel()
-        isRunning = true
+            scheduledRetrySendingEventsWorkItem?.cancel()
+            isRunning = true
 
-        while (true) {
-            val event = willPop() ?: break
+            while (true) {
+                val event = willPop() ?: break
 
-            try {
-                val request = PushTrackRequest.from(event)
-                val response = pushRepository.track(request)
-                if (!response.status.isSuccess()) {
-                    throw ApiError.ServerError.fromJson(response.bodyAsText())
-                }
-                pop()
-            } catch (ex: Exception) {
-                when {
-                    ex.isConnection() -> {
-                        Logger.d(TAG, "Tracking: failed ⛔ + stopped ⛔: $ex")
-                        try {
-                            scheduleTaskToRetryUpdatingUserEvents(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Tracking:scheduleTaskToRetryUpdatingUserEvents: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            break
-                        }
+                try {
+                    val request = PushTrackRequest.from(event)
+                    val response = pushRepository.track(request)
+                    if (!response.status.isSuccess()) {
+                        throw ApiError.ServerError.fromJson(response.bodyAsText())
                     }
+                    pop()
+                } catch (ex: Exception) {
+                    when {
+                        ex.isConnection() -> {
+                            Logger.d(TAG, "Tracking: failed ⛔ + stopped ⛔: $ex")
+                            try {
+                                scheduleTaskToRetryUpdatingUserEvents(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Tracking:scheduleTaskToRetryUpdatingUserEvents: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                break
+                            }
+                        }
 
-                    else -> {
-                        Logger.d(TAG, "Tracking: failed ⛔ + next 🔁: $ex")
-                        try {
-                            scheduleTaskToRetryUpdatingUserEvents(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Tracking:scheduleTaskToRetryUpdatingUserEvents: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            break
+                        else -> {
+                            Logger.d(TAG, "Tracking: failed ⛔ + next 🔁: $ex")
+                            try {
+                                scheduleTaskToRetryUpdatingUserEvents(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Tracking:scheduleTaskToRetryUpdatingUserEvents: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                break
+                            }
                         }
                     }
                 }
             }
-        }
 
-        isRunning = false
+            isRunning = false
+        } catch (e: Exception) {
+            isRunning = false
+            Logger.e(TAG, "sendEventsIfNeeded error: ${e.message}")
+        }
     }
 }
