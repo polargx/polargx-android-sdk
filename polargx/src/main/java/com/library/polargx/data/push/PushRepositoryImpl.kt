@@ -3,6 +3,7 @@ package com.library.polargx.data.push
 import com.library.polargx.data.push.remote.register.RegisterFCMRequest
 import com.library.polargx.data.push.local.PushLocalDatasource
 import com.library.polargx.data.push.remote.PushRemoteDatasource
+import com.library.polargx.data.push.remote.track.PushTrackRequest
 import com.library.polargx.models.push.RegisterPushModel
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,14 @@ class PushRepositoryImpl(
             platform = registerPush?.platform,
             token = registerPush?.token,
             userUnid = registerPush?.userUnid
+        )
+    }
+
+    override suspend fun track(
+        request: PushTrackRequest?
+    ): HttpResponse = withContext(Dispatchers.IO) {
+        return@withContext remoteDatasource.track(
+            request = request
         )
     }
 }

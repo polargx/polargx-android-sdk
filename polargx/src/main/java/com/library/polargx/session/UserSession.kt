@@ -3,6 +3,7 @@ package com.library.polargx.session
 import android.content.Context
 import com.library.polargx.PolarConstants
 import com.library.polargx.UntrackedEvent
+import com.library.polargx.data.push.model.PushEventModel
 import com.library.polargx.data.tracking.TrackingRepository
 import com.library.polargx.data.tracking.remote.update_user.UpdateUserRequest
 import com.library.polargx.extension.isConnection
@@ -37,6 +38,7 @@ data class UserSession(
     val packageName: String?,
     val userID: String?,
     val trackingFileStorage: File?,
+    val trackingPushFileStorage: File?,
     val sessionStartedAt: String?,
 ) : KoinComponent {
 
@@ -54,6 +56,8 @@ data class UserSession(
     private var scheduledRetryUpdatingUserWorkItem: Job? = null
 
     private val trackingEventQueue by lazy { TrackingEventQueue(trackingFileStorage) }
+    private val trackingPushEventQueue by lazy { TrackingPushEventQueue(trackingPushFileStorage) }
+
     private val registerPushWorker = RegisterPushWorker()
 
     init {
@@ -78,6 +82,7 @@ data class UserSession(
         isValid = false
 
         trackingEventQueue.setReady(false)
+        trackingPushEventQueue.setReady(false)
         registerPushWorker.setReady(false)
         Logger.d(TAG, "Invalidate user session: $userID")
     }
@@ -160,6 +165,8 @@ data class UserSession(
 
             trackingEventQueue.setReady(true)
             trackingEventQueue.sendEventsIfNeeded()
+            trackingPushEventQueue.setReady(true)
+            trackingPushEventQueue.sendEventsIfNeeded()
         }
 
         //Mark startToUpdateUser is not running
@@ -179,68 +186,82 @@ data class UserSession(
             }
         }
     }
+    suspend fun setPushToken(
+        context: Context?,
+        pushToken: PushToken?
+    ) = withContext(Dispatchers.IO) {
+        if (!isValid) return@withContext
+        val deviceInfo =
+            SystemInfo.getTrackingDeviceInfo(context = context)?.toMutableMap() ?: mutableMapOf()
+        registerPushWorker.set(
+            RegisterPushModel.from(
+                organizationUnid = organizationUnid,
+                userUnid = userID,
+                bundleID = packageName,
+                pushToken = pushToken,
+                data = deviceInfo
+            )
+        )
+        registerPushWorker.startToRegisterPushToken()
+        deviceInfo["lastUpdated"] = DateTimeUtils.calendarToString(
+            source = Calendar.getInstance(),
+            format = PolarConstants.DateTime.BackendDateTimeMsFormat,
+            timeZone = PolarConstants.DateTime.utcTimeZone,
+        )
+        when (pushToken) {
+            is PushToken.GCM -> deviceInfo["GcmToken"] = pushToken.token
+            else -> {}
+        }
 
-    suspend fun setPushToken(context: Context?, pushToken: PushToken?) =
-        withContext(Dispatchers.IO) {
-            if (!isValid) return@withContext
-            var deviceInfo = SystemInfo.getTrackingDeviceInfo(context = context)?.toMutableMap() ?: mutableMapOf()
-            registerPushWorker.set(
-                RegisterPushModel.from(
-                    organizationUnid = organizationUnid,
-                    userUnid = userID,
-                    bundleID = packageName,
-                    pushToken = pushToken,
-                    data = deviceInfo
-                )
+        setAttributes(
+            mutableMapOf(
+                "pushDevice" to deviceInfo
             )
-            registerPushWorker.startToRegisterPushToken()
-            deviceInfo["lastUpdated"] =  DateTimeUtils.calendarToString(
-                source = Calendar.getInstance(),
-                format = PolarConstants.DateTime.BackendDateTimeMsFormat,
-                timeZone = PolarConstants.DateTime.utcTimeZone,
-            )
-            when(pushToken){
-                is PushToken.GCM -> deviceInfo["GcmToken"] = pushToken.token
-                else -> {}
+        )
+    }
+
+        /**
+         * Track push events for user.
+         */
+        suspend fun trackPush(
+            events: List<PushEventModel>?
+        ) = withContext(Dispatchers.IO) {
+            events?.map { event ->
+                trackingPushEventQueue.push(event)
             }
+            trackingPushEventQueue.sendEventsIfNeeded()
+        }
 
-            setAttributes(
-                mutableMapOf(
-                    "pushDevice" to deviceInfo
+        /**
+         * Track event for user.
+         */
+        suspend fun trackEvents(
+            events: List<UntrackedEvent>
+        ) = withContext(Dispatchers.IO) {
+            events.map { event ->
+                val (name, date, attributes) = event
+                trackingEventQueue.push(
+                    TrackEventModel(
+                        organizationUnid = organizationUnid,
+                        userID = userID,
+                        eventName = name,
+                        eventTime = date,
+                        data = attributes
+                    )
                 )
-            )
+            }
+            trackingEventQueue.sendEventsIfNeeded()
         }
 
-    /**
-     * Track event for user.
-     */
-    suspend fun trackEvents(
-        events: List<UntrackedEvent>
-    ) = withContext(Dispatchers.IO) {
-        events.map { event ->
-            val (name, date, attributes) = event
-            trackingEventQueue.push(
-                TrackEventModel(
-                    organizationUnid = organizationUnid,
-                    userID = userID,
-                    eventName = name,
-                    eventTime = date,
-                    data = attributes
-                )
-            )
+        /**
+         * Track events for user.
+         */
+        suspend fun track(
+            events: List<TrackEventModel>?
+        ) = withContext(Dispatchers.IO) {
+            events?.map { event ->
+                trackingEventQueue.push(event)
+            }
+            trackingEventQueue.sendEventsIfNeeded()
         }
-        trackingEventQueue.sendEventsIfNeeded()
     }
-
-    /**
-     * Track events for user.
-     */
-    suspend fun track(
-        events: List<TrackEventModel>?
-    ) = withContext(Dispatchers.IO) {
-        events?.map { event ->
-            trackingEventQueue.push(event)
-        }
-        trackingEventQueue.sendEventsIfNeeded()
-    }
-}
