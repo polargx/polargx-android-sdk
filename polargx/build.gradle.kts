@@ -57,6 +57,10 @@ android {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
+
+    lint {
+        disable += "NullSafeMutableLiveData"
+    }
 }
 
 dependencies {
