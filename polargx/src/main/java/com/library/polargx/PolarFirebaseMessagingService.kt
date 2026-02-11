@@ -199,13 +199,18 @@ open class PolarFirebaseMessagingService : FirebaseMessagingService(), KoinCompo
          * Gets the notification channel ID from the app's manifest metadata.
          */
         private fun getNotificationChannelId(context: Context): String {
-            val defaultChannelId = getManifestMetadata(context, FCM_DEFAULT_CHANNEL_METADATA_KEY)
-            if (!defaultChannelId.isNullOrEmpty()) return defaultChannelId
-            val notificationManager =
-                context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
-                    ?: return FALLBACK_CHANNEL_ID
-            if (notificationManager.notificationChannels.isNullOrEmpty()) return FALLBACK_CHANNEL_ID
-            return notificationManager.notificationChannels.firstOrNull()?.id ?: FALLBACK_CHANNEL_ID
+            return try {
+                val defaultChannelId = getManifestMetadata(context, FCM_DEFAULT_CHANNEL_METADATA_KEY)
+                if (!defaultChannelId.isNullOrEmpty()) return defaultChannelId
+                val notificationManager =
+                    context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+                        ?: return FALLBACK_CHANNEL_ID
+                if (notificationManager.notificationChannels.isNullOrEmpty()) return FALLBACK_CHANNEL_ID
+                notificationManager.notificationChannels.firstOrNull()?.id ?: FALLBACK_CHANNEL_ID
+            } catch (e: Exception) {
+                Logger.e(TAG, "getNotificationChannelId error: ${e.message}")
+                FALLBACK_CHANNEL_ID
+            }
         }
 
         /**
@@ -213,26 +218,30 @@ open class PolarFirebaseMessagingService : FirebaseMessagingService(), KoinCompo
          * Uses manifest metadata for channel configuration.
          */
         private fun ensureNotificationChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val notificationManager =
-                    context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                        ?: return
-                val channelId = getNotificationChannelId(context)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val notificationManager =
+                        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                            ?: return
+                    val channelId = getNotificationChannelId(context)
 
-                // Check if channel already exists (created by client app)
-                if (notificationManager.getNotificationChannel(channelId) != null) {
-                    return
+                    // Check if channel already exists (created by client app)
+                    if (notificationManager.getNotificationChannel(channelId) != null) {
+                        return
+                    }
+
+                    // Create channel with manifest metadata
+                    val channelName = getAppName(context)
+                    val channel = NotificationChannel(
+                        channelId,
+                        channelName,
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    )
+                    notificationManager.createNotificationChannel(channel)
+                    Logger.d(TAG, "Created notification channel: id=$channelId, name=$channelName")
                 }
-
-                // Create channel with manifest metadata
-                val channelName = getAppName(context)
-                val channel = NotificationChannel(
-                    channelId,
-                    channelName,
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-                notificationManager.createNotificationChannel(channel)
-                Logger.d(TAG, "Created notification channel: id=$channelId, name=$channelName")
+            } catch (e: Exception) {
+                Logger.e(TAG, "ensureNotificationChannel error: ${e.message}")
             }
         }
 
