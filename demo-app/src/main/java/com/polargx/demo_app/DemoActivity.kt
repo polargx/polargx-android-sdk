@@ -51,7 +51,7 @@ class DemoActivity : AppCompatActivity() {
                 )
             )
 
-            PolarApp.shared.setGCM(fcmToken = "fcm_token_test")
+//            PolarApp.shared.setGCM(fcmToken = "fcm_token_test")
         }
         registerReceiver(
             object : BroadcastReceiver() {

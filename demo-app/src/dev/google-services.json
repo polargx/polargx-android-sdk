@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "883937697984",
+    "project_id": "test-push-f7813",
+    "storage_bucket": "test-push-f7813.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:883937697984:android:b6b92904f674f976264d25",
+        "android_client_info": {
+          "package_name": "com.polargx.demo_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDIzNTS6StinoSTEdvL1_8mCoB3KRYeTPw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
