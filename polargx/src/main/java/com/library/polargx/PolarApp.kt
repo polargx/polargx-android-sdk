@@ -106,14 +106,18 @@ private class InternalPolarApp(
     }
 
     fun startInject() {
-        if (isKoinStarted()) {
-            loadKoinModules(polarModule)
-            return
-        }
-        startKoin {
-            androidLogger()
-            androidContext(application)
-            modules(polarModule)
+        try {
+            if (isKoinStarted()) {
+                loadKoinModules(polarModule)
+                return
+            }
+            startKoin {
+                androidLogger()
+                androidContext(application)
+                modules(polarModule)
+            }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startInject error: ${e.message}")
         }
     }
 
@@ -582,42 +586,58 @@ private class InternalPolarApp(
     private suspend fun startResolvingPendingEvents(
         pendingEventFiles: List<String>,
     ) = withContext(Dispatchers.IO) {
-        pendingEventFiles.forEach { pendingEventFile ->
-            val file = appDirectory.file(pendingEventFile)
-            val eventQueue = TrackingEventQueue(file)
+        try {
+            pendingEventFiles.forEach { pendingEventFile ->
+                try {
+                    val file = appDirectory.file(pendingEventFile)
+                    val eventQueue = TrackingEventQueue(file)
 
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pendingEventFile, appDirectory)
-                return@forEach
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pendingEventFile, appDirectory)
+                        return@forEach
+                    }
+
+                    eventQueue.setReady(true)
+                    eventQueue.sendEventsIfNeeded()
+
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pendingEventFile, appDirectory)
+                    }
+                } catch (e: Exception) {
+                    Logger.e(TAG, "startResolvingPendingEvents file error: ${e.message}")
+                }
             }
-
-            eventQueue.setReady(true)
-            eventQueue.sendEventsIfNeeded()
-
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pendingEventFile, appDirectory)
-            }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startResolvingPendingEvents error: ${e.message}")
         }
     }
 
     private suspend fun startResolvingPushPendingEvents(
         pushPendingEventFiles: List<String>,
     ) = withContext(Dispatchers.IO) {
-        pushPendingEventFiles.forEach { pushPendingEventFile ->
-            val file = appDirectory.file(pushPendingEventFile)
-            val eventQueue = TrackingPushEventQueue(file)
+        try {
+            pushPendingEventFiles.forEach { pushPendingEventFile ->
+                try {
+                    val file = appDirectory.file(pushPendingEventFile)
+                    val eventQueue = TrackingPushEventQueue(file)
 
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pushPendingEventFile, appDirectory)
-                return@forEach
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pushPendingEventFile, appDirectory)
+                        return@forEach
+                    }
+
+                    eventQueue.setReady(true)
+                    eventQueue.sendEventsIfNeeded()
+
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pushPendingEventFile, appDirectory)
+                    }
+                } catch (e: Exception) {
+                    Logger.e(TAG, "startResolvingPushPendingEvents file error: ${e.message}")
+                }
             }
-
-            eventQueue.setReady(true)
-            eventQueue.sendEventsIfNeeded()
-
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pushPendingEventFile, appDirectory)
-            }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startResolvingPushPendingEvents error: ${e.message}")
         }
     }
 

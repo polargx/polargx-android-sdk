@@ -50,60 +50,65 @@ class RegisterPushWorker() : KoinComponent {
     }
 
     suspend fun startToRegisterPushToken() = withContext(Dispatchers.IO) {
-        if (!isReady || isRunning || pendingRegisterPushToken == null) return@withContext
+        try {
+            if (!isReady || isRunning || pendingRegisterPushToken == null) return@withContext
 
-        scheduledRetryRegisteringPushTokenWorkItem?.cancel()
-        isRunning = true
+            scheduledRetryRegisteringPushTokenWorkItem?.cancel()
+            isRunning = true
 
-        var retry = false
-        do {
-            try {
-                val registeringPushToken = pendingRegisterPushToken
-                val request = RegisterFCMRequest.from(registeringPushToken)
-                val response = mPushRepository.registerFCMDeviceToken(request)
-                if (!response.status.isSuccess()) {
-                    throw ApiError.ServerError.fromJson(response.bodyAsText())
-                }
-                if (registeringPushToken?.platform == pendingRegisterPushToken?.platform
-                    && registeringPushToken?.token == pendingRegisterPushToken?.token
-                ) {
-                    pendingRegisterPushToken = null
-                }
-                retry = pendingRegisterPushToken != null
-            } catch (ex: Exception) {
-                when {
-                    ex.isConnection() -> {
-                        Logger.d(TAG, "Register: failed ⛔ + stopped ⛔: $ex")
-                        try {
-                            scheduleTaskToRetryRegisterPushToken(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Register:scheduledRetryRegisteringPush: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            retry = false
+            var retry = false
+            do {
+                try {
+                    val registeringPushToken = pendingRegisterPushToken
+                    val request = RegisterFCMRequest.from(registeringPushToken)
+                    val response = mPushRepository.registerFCMDeviceToken(request)
+                    if (!response.status.isSuccess()) {
+                        throw ApiError.ServerError.fromJson(response.bodyAsText())
+                    }
+                    if (registeringPushToken?.platform == pendingRegisterPushToken?.platform
+                        && registeringPushToken?.token == pendingRegisterPushToken?.token
+                    ) {
+                        pendingRegisterPushToken = null
+                    }
+                    retry = pendingRegisterPushToken != null
+                } catch (ex: Exception) {
+                    when {
+                        ex.isConnection() -> {
+                            Logger.d(TAG, "Register: failed ⛔ + stopped ⛔: $ex")
+                            try {
+                                scheduleTaskToRetryRegisterPushToken(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Register:scheduledRetryRegisteringPush: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                retry = false
+                            }
+                        }
+
+                        else -> {
+                            Logger.d(TAG, "Register: failed ⛔ + next 🔁: $ex")
+                            try {
+                                scheduleTaskToRetryRegisterPushToken(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Register:scheduledRetryRegisteringPush: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                retry = false
+                            }
                         }
                     }
-
-                    else -> {
-                        Logger.d(TAG, "Register: failed ⛔ + next 🔁: $ex")
-                        try {
-                            scheduleTaskToRetryRegisterPushToken(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Register:scheduledRetryRegisteringPush: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            retry = false
-                        }
-                    }
                 }
-            }
-        } while (retry)
+            } while (retry)
 
-        isRunning = false
+            isRunning = false
+        } catch (e: Exception) {
+            isRunning = false
+            Logger.e(TAG, "startToRegisterPushToken error: ${e.message}")
+        }
     }
 
     private fun scheduleTaskToRetryRegisterPushToken(durationInMillis: Long) {
