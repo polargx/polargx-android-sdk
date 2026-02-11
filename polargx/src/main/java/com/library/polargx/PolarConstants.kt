@@ -34,6 +34,11 @@ object PolarConstants {
         const val BackendDateTimeMsFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
     }
 
+    object Push {
+        const val USER_UNID_KEY = "PolarConstants.USER_UNID_KEY"
+        const val PUSH_UNID_KEY = "PolarConstants.PUSH_UNID_KEY"
+    }
+
 
     object Local {
         object Prefers {
