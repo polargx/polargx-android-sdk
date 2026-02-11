@@ -24,10 +24,12 @@ import java.io.File
 /**
  * Purpose: fetch events from disk and manage events.
  */
-class TrackingEventQueue(val file: File?) : KoinComponent {
+class TrackingEventQueue(
+    val eventsFile: File?,
+) : KoinComponent {
 
     companion object {
-        const val TAG = ">>>PolarTrackingEventQueue"
+        const val TAG = ">>>TrackingEventQueue"
     }
 
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -37,6 +39,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
 
     var events = mutableListOf<TrackEventModel>()
         private set
+
     var isReady = false
         private set
     var isRunning = false
@@ -47,7 +50,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
      */
     init {
         try {
-            val data = file?.readText()
+            val data = eventsFile?.readText()
             data?.let {
                 events = JsonConfig.json.decodeFromString<MutableList<TrackEventModel>>(data)
             }
@@ -95,7 +98,7 @@ class TrackingEventQueue(val file: File?) : KoinComponent {
         try {
             val cacheEvents = events.toList()
             val data = JsonConfig.json.encodeToString(cacheEvents)
-            file?.writeText(data)
+            eventsFile?.writeText(data)
         } catch (e: Exception) {
             Logger.e(TAG, "save: $e")
         }

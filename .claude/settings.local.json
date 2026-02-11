@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(./gradlew :polargx:compileReleaseKotlin:*)"
+      "Bash(./gradlew :polargx:compileReleaseKotlin:*)",
+      "Bash(./gradlew :polargx:assembleDebug:*)",
+      "Bash(./gradlew:*)"
     ]
   }
 }
