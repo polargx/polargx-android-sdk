@@ -70,6 +70,10 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.lifecycle.process)
 
+    // Firebase
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging.ktx)
+
     // Ktor - Keep as implementation since internal to library
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.android)
@@ -81,16 +85,14 @@ dependencies {
     // Koin - Use api because classes extend KoinComponent
     api(libs.koin.android)
     api(libs.koin.androidx.navigation)
-    implementation(libs.koin.ktor)
-    implementation(libs.koin.logger.slf4j)
 
     // Internet time
     implementation(libs.kronos.java)
     implementation(libs.kronos.android)
 
-    // Required for Ktor and serialization - Use api for serialization
-    api(libs.kotlinx.serialization.json)
-    api(libs.kotlinx.coroutines.android)
+    // Required for Ktor and serialization - Use implementation to avoid version conflicts
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.installreferrer)
 }

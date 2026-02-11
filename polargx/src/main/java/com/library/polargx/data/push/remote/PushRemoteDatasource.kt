@@ -1,6 +1,7 @@
 package com.library.polargx.data.push.remote
 
 import com.library.polargx.data.push.remote.register.RegisterFCMRequest
+import com.library.polargx.data.push.remote.track.PushTrackRequest
 import io.ktor.client.statement.HttpResponse
 
 interface PushRemoteDatasource {
@@ -15,4 +16,6 @@ interface PushRemoteDatasource {
         token: String?,
         userUnid: String?,
     ): HttpResponse
+
+    suspend fun track(request: PushTrackRequest?): HttpResponse
 }

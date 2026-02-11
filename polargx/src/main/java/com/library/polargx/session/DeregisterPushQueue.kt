@@ -62,13 +62,21 @@ class DeregisterPushQueue(
     }
 
     suspend fun setPushToken(pushToken: PushToken) {
-        this.pushToken = pushToken
-        startDeregisteringPushIfNeeded()
+        try {
+            this.pushToken = pushToken
+            startDeregisteringPushIfNeeded()
+        } catch (e: Exception) {
+            Logger.e(TAG, "setPushToken error: ${e.message}")
+        }
     }
 
     suspend fun push(userUnid: String?) = withContext(dispatcher) {
-        userUnids.add(userUnid)
-        save()
+        try {
+            userUnids.add(userUnid)
+            save()
+        } catch (e: Exception) {
+            Logger.e(TAG, "push error: ${e.message}")
+        }
     }
 
     private fun willPop(): String? {
@@ -96,61 +104,66 @@ class DeregisterPushQueue(
      * Deregistering FCM device token, Only one progress need to be ran at the time.
      */
     suspend fun startDeregisteringPushIfNeeded() = withContext(dispatcher) {
-        if (!isReady() || isRunning || pushToken == null) return@withContext
+        try {
+            if (!isReady() || isRunning || pushToken == null) return@withContext
 
-        scheduledRetryDeregisteringPushWorkItem?.cancel()
-        isRunning = true
+            scheduledRetryDeregisteringPushWorkItem?.cancel()
+            isRunning = true
 
-        while (true) {
-            val userUnid = willPop() ?: break
+            while (true) {
+                val userUnid = willPop() ?: break
 
-            try {
-                val registerPush = RegisterPushModel.from(
-                    bundleID = packageName,
-                    organizationUnid = organizationUnid,
-                    pushToken = pushToken,
-                    userUnid = userUnid,
-                    data = mutableMapOf()
-                )
-                val response = mPushRepository.deregisterFCMDeviceToken(registerPush)
-                if (!response.status.isSuccess()) {
-                    throw ApiError.ServerError.fromJson(response.bodyAsText())
-                }
-                pop()
-            } catch (ex: Exception) {
-                when {
-                    ex.isConnection() -> {
-                        Logger.d(TAG, "Deregister: failed ⛔ + stopped ⛔: $ex")
-                        try {
-                            scheduleTaskToRetryDeregisteringPush(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Deregister:scheduledRetryDeregisteringPush: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            break
-                        }
+                try {
+                    val registerPush = RegisterPushModel.from(
+                        bundleID = packageName,
+                        organizationUnid = organizationUnid,
+                        pushToken = pushToken,
+                        userUnid = userUnid,
+                        data = mutableMapOf()
+                    )
+                    val response = mPushRepository.deregisterFCMDeviceToken(registerPush)
+                    if (!response.status.isSuccess()) {
+                        throw ApiError.ServerError.fromJson(response.bodyAsText())
                     }
+                    pop()
+                } catch (ex: Exception) {
+                    when {
+                        ex.isConnection() -> {
+                            Logger.d(TAG, "Deregister: failed ⛔ + stopped ⛔: $ex")
+                            try {
+                                scheduleTaskToRetryDeregisteringPush(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_CONNECTION_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Deregister:scheduledRetryDeregisteringPush: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                break
+                            }
+                        }
 
-                    else -> {
-                        Logger.d(TAG, "Deregister: failed ⛔ + next 🔁: $ex")
-                        try {
-                            scheduleTaskToRetryDeregisteringPush(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
-                        } catch (ex: Throwable) {
-                            Logger.d(
-                                TAG,
-                                "Deregister:scheduledRetryDeregisteringPush: failed ⛔ + next 🔁: $ex"
-                            )
-                        } finally {
-                            break
+                        else -> {
+                            Logger.d(TAG, "Deregister: failed ⛔ + next 🔁: $ex")
+                            try {
+                                scheduleTaskToRetryDeregisteringPush(durationInMillis = PolarConstants.API.DELAY_TO_RETRY_API_REQUEST_IF_SERVER_ERROR_IN_MILLIS) //5s
+                            } catch (ex: Throwable) {
+                                Logger.d(
+                                    TAG,
+                                    "Deregister:scheduledRetryDeregisteringPush: failed ⛔ + next 🔁: $ex"
+                                )
+                            } finally {
+                                break
+                            }
                         }
                     }
                 }
             }
-        }
 
-        isRunning = false
+            isRunning = false
+        } catch (e: Exception) {
+            isRunning = false
+            Logger.e(TAG, "startDeregisteringPushIfNeeded error: ${e.message}")
+        }
     }
 
     /**

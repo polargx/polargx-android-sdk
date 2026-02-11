@@ -28,7 +28,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="vwalk.staging" />
+                <data android:scheme="sdktest.staging" />
             </intent-filter>
 
             <!-- universal -->
@@ -38,10 +38,37 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="https" />
-                <data android:host="vwalk1.fvcit.link" />
-                <data android:host="vwalk1.biglittlecookies.com" />
+                <data android:host="sdktest.fvcit.link" />
+                <data android:host="sdktest.biglittlecookies.com" />
             </intent-filter>
         </activity>
+
+
+        <service
+            android:name=".services.DemoFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+<!--        <service-->
+<!--            android:name="com.library.polargx.PolarFirebaseMessagingService"-->
+<!--            android:exported="false">-->
+<!--            <intent-filter>-->
+<!--                <action android:name="com.google.firebase.MESSAGING_EVENT" />-->
+<!--            </intent-filter>-->
+<!--        </service>-->
+
+        <!-- Notification channel configuration -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="demo_push_channel" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_launcher_background" />
+
     </application>
 
 </manifest>

@@ -1,25 +1,22 @@
 package com.library.polargx
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.window.layout.WindowMetricsCalculator
 import com.android.installreferrer.api.InstallReferrerClient
 import com.android.installreferrer.api.InstallReferrerStateListener
 import com.library.polargx.api.ApiService
 import com.library.polargx.data.links.LinksRepository
 import com.library.polargx.data.links.remote.track_link.TrackLinkClickRequest
 import com.library.polargx.data.links.local.update_link.UpdateLinkClickRequest
+import com.library.polargx.data.push.PushRepository
+import com.library.polargx.data.push.model.PushEventModel
 import com.library.polargx.di.polarModule
-import com.library.polargx.extension.getDeviceModel
-import com.library.polargx.extension.getDeviceName
-import com.library.polargx.extension.getIP4Address
-import com.library.polargx.extension.getIP6Address
-import com.library.polargx.extension.getManufacturer
-import com.library.polargx.extension.getOsVersion
-import com.library.polargx.extension.getSdkVersion
 import com.library.polargx.helpers.DateTimeUtils
 import com.library.polargx.helpers.FileStorage
 import com.library.polargx.helpers.Logger
@@ -29,6 +26,7 @@ import com.library.polargx.models.TrackEventModel
 import com.library.polargx.models.push.PushToken
 import com.library.polargx.session.DeregisterPushQueue
 import com.library.polargx.session.TrackingEventQueue
+import com.library.polargx.session.TrackingPushEventQueue
 import com.library.polargx.session.UserSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +79,7 @@ private class InternalPolarApp(
     private val otherUserSessions = mutableListOf<UserSession>()
 
     private var pendingEvents = arrayListOf<UntrackedEvent>()
+    private var pendingPushEvents = arrayListOf<PushEventModel>()
 
     private var deregisterPushQueue: DeregisterPushQueue? = null
     private var currentPushToken: PushToken? = null
@@ -96,6 +95,7 @@ private class InternalPolarApp(
         }
 
         pendingEvents.ensureCapacity(pendingEventsCapacity)
+        pendingPushEvents.ensureCapacity(pendingEventsCapacity)
 
         startInject()
         startInitializingApp()
@@ -106,14 +106,18 @@ private class InternalPolarApp(
     }
 
     fun startInject() {
-        if (isKoinStarted()) {
-            loadKoinModules(polarModule)
-            return
-        }
-        startKoin {
-            androidLogger()
-            androidContext(application)
-            modules(polarModule)
+        try {
+            if (isKoinStarted()) {
+                loadKoinModules(polarModule)
+                return
+            }
+            startKoin {
+                androidLogger()
+                androidContext(application)
+                modules(polarModule)
+            }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startInject error: ${e.message}")
         }
     }
 
@@ -125,6 +129,9 @@ private class InternalPolarApp(
     fun startInitializingApp() {
         CoroutineScope(Dispatchers.Main).launch {
             try {
+                // Register activity lifecycle callbacks to detect notification opens
+                registerNotificationOpenTracker()
+
                 startTrackingAppLifeCycle()
 
                 deregisterPushQueue = DeregisterPushQueue(
@@ -137,9 +144,83 @@ private class InternalPolarApp(
                     .listFiles(appDirectory)
                     .filter { it.startsWith("events_") }
                 startResolvingPendingEvents(pendingEventFiles)
+
+                val pushPendingEventFiles = FileStorage
+                    .listFiles(appDirectory)
+                    .filter { it.startsWith("push_events_") }
+                startResolvingPushPendingEvents(pushPendingEventFiles)
             } catch (e: Exception) {
                 Logger.e(TAG, "startInitializingApp: $e")
             }
+        }
+    }
+
+    // Cache the launcher activity class name
+    private val launcherActivityClassName: String? by lazy {
+        val intent = application.packageManager.getLaunchIntentForPackage(application.packageName)
+        intent?.component?.className
+    }
+
+    /**
+     * Registers ActivityLifecycleCallbacks to silently detect when the app is opened
+     * from a notification click and track the "opened" event.
+     */
+    private fun registerNotificationOpenTracker() {
+        try {
+            application.registerActivityLifecycleCallbacks(object :
+                Application.ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    try {
+                        // Only check the launcher activity
+                        if (activity.javaClass.name == launcherActivityClassName) {
+                            checkAndTrackNotificationOpen(activity.intent)
+                        }
+                    } catch (e: Exception) {
+                        Logger.e(TAG, "onActivityCreated error: ${e.message}")
+                    }
+                }
+
+                override fun onActivityStarted(activity: Activity) {}
+
+                override fun onActivityResumed(activity: Activity) {}
+
+                override fun onActivityPaused(activity: Activity) {}
+
+                override fun onActivityStopped(activity: Activity) {}
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+                override fun onActivityDestroyed(activity: Activity) {}
+            })
+        } catch (e: Exception) {
+            Logger.e(TAG, "registerNotificationOpenTracker error: ${e.message}")
+        }
+    }
+
+    /**
+     * Checks if the intent contains push notification data and tracks the "opened" event
+     */
+    private fun checkAndTrackNotificationOpen(intent: Intent?) {
+        try {
+            if (intent == null) return
+            val userUnid = intent.getStringExtra(PolarConstants.Push.USER_UNID_KEY)
+            val pushUnid = intent.getStringExtra(PolarConstants.Push.PUSH_UNID_KEY)
+            if (pushUnid.isNullOrEmpty()) return
+
+            Logger.d(TAG, "Notification opened detected: pushUnid=$pushUnid")
+
+            // Track the opened event
+            trackPush(
+                userUnid = userUnid,
+                pushUnid = pushUnid,
+                action = PushEventModel.Action.opened
+            )
+
+            // Remove the extra to prevent re-tracking on configuration changes
+            intent.removeExtra(PolarConstants.Push.USER_UNID_KEY)
+            intent.removeExtra(PolarConstants.Push.PUSH_UNID_KEY)
+        } catch (e: Exception) {
+            Logger.e(TAG, "checkAndTrackNotificationOpen error: ${e.message}")
         }
     }
 
@@ -189,6 +270,10 @@ private class InternalPolarApp(
         }
     }
 
+    override fun getCurrentUserSession(): UserSession? {
+        return currentUserSession
+    }
+
     /**
      * Set userID and attributes:
      * - Create current user session if needed
@@ -215,15 +300,23 @@ private class InternalPolarApp(
                 }
 
                 var events = mutableListOf<UntrackedEvent>()
+                var pushEvents = mutableListOf<PushEventModel>()
                 var pushToken: PushToken? = null
                 if (currentUserSession == null && userID != null) {
-                    val name = "events_${Date().time}_${UUID.randomUUID()}.json"
-                    val file = appDirectory.file(name)
-                    Logger.d(TAG, "TrackingEvents stored in `${file.absolutePath}`")
+                    val eventsFileName = "events_${Date().time}_${UUID.randomUUID()}.json"
+                    val eventsFile = appDirectory.file(eventsFileName)
+
+                    val pushEventsFileName = "push_events_${Date().time}_${UUID.randomUUID()}.json"
+                    val pushEventsFile = appDirectory.file(pushEventsFileName)
+                    Logger.d(TAG, "TrackingEvents stored in `${eventsFile.absolutePath}`")
 
                     events = pendingEvents
                     pendingEvents = arrayListOf()
                     pendingEvents.ensureCapacity(pendingEventsCapacity)
+
+                    pushEvents = pendingPushEvents
+                    pendingPushEvents = arrayListOf()
+                    pendingPushEvents.ensureCapacity(pendingEventsCapacity)
 
                     pushToken = currentPushToken
 
@@ -237,7 +330,8 @@ private class InternalPolarApp(
                         organizationUnid = appId,
                         packageName = getPackageName(),
                         userID = userID,
-                        trackingFileStorage = file,
+                        trackingFileStorage = eventsFile,
+                        trackingPushFileStorage = pushEventsFile,
                         sessionStartedAt = sessionStartedAtStr
                     )
                     currentUserSession?.track(
@@ -253,6 +347,7 @@ private class InternalPolarApp(
                     )
                 }
                 currentUserSession?.trackEvents(events)
+                currentUserSession?.trackPush(pushEvents)
                 pushToken?.let {
                     currentUserSession?.setPushToken(
                         context = application,
@@ -293,6 +388,7 @@ private class InternalPolarApp(
     override fun trackEvent(name: String, attributes: Map<String, Any?>) {
         CoroutineScope(Dispatchers.Main).launch {
             try {
+                Logger.d(TAG, "trackEvent: name=$name, attributes=$attributes")
                 val date = DateTimeUtils.dateToString(
                     source = Date(),
                     format = PolarConstants.DateTime.BackendDateTimeMsFormat,
@@ -309,7 +405,47 @@ private class InternalPolarApp(
                     pendingEvents.add(UntrackedEvent(name, date, attributes))
                 }
             } catch (e: Exception) {
-                Logger.e(TAG, "trackEvent: $e")
+                Logger.e(TAG, "trackEvent: name=$name, attributes=$attributes, e=$e")
+            }
+        }
+    }
+
+    override fun trackPush(
+        userUnid: String?,
+        pushUnid: String?,
+        @PushEventModel.Action action: String?
+    ) {
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                Logger.d(TAG, "trackPush: userUnid=$userUnid, pushUnid=$pushUnid, action=$action")
+                val eventTime = Calendar.getInstance()
+                val eventTimeStr = DateTimeUtils.calendarToString(
+                    source = eventTime,
+                    format = PolarConstants.DateTime.BackendDateTimeMsFormat,
+                    timeZone = PolarConstants.DateTime.utcTimeZone,
+                )
+                val event = PushEventModel(
+                    organizationUnid = appId,
+                    userID = userUnid,
+                    pushUnid = pushUnid,
+                    action = action,
+                    eventTime = eventTimeStr,
+                )
+                val userSession = currentUserSession
+                if (userSession != null) {
+                    val events = listOf(event)
+                    userSession.trackPush(events)
+                } else {
+                    if (pendingPushEvents.size == pendingEventsCapacity) {
+                        pendingPushEvents.removeAt(0)
+                    }
+                    pendingPushEvents.add(event)
+                }
+            } catch (e: Throwable) {
+                Logger.e(
+                    TAG,
+                    "trackPush: userUnid=$userUnid, pushUnid=$pushUnid, action=$action, e=$e"
+                )
             }
         }
     }
@@ -448,23 +584,60 @@ private class InternalPolarApp(
     }
 
     private suspend fun startResolvingPendingEvents(
-        pendingEventFiles: List<String>
+        pendingEventFiles: List<String>,
     ) = withContext(Dispatchers.IO) {
-        pendingEventFiles.forEach { pendingEventFile ->
-            val file = appDirectory.file(pendingEventFile)
-            val eventQueue = TrackingEventQueue(file)
+        try {
+            pendingEventFiles.forEach { pendingEventFile ->
+                try {
+                    val file = appDirectory.file(pendingEventFile)
+                    val eventQueue = TrackingEventQueue(file)
 
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pendingEventFile, appDirectory)
-                return@forEach
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pendingEventFile, appDirectory)
+                        return@forEach
+                    }
+
+                    eventQueue.setReady(true)
+                    eventQueue.sendEventsIfNeeded()
+
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pendingEventFile, appDirectory)
+                    }
+                } catch (e: Exception) {
+                    Logger.e(TAG, "startResolvingPendingEvents file error: ${e.message}")
+                }
             }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startResolvingPendingEvents error: ${e.message}")
+        }
+    }
 
-            eventQueue.setReady(true)
-            eventQueue.sendEventsIfNeeded()
+    private suspend fun startResolvingPushPendingEvents(
+        pushPendingEventFiles: List<String>,
+    ) = withContext(Dispatchers.IO) {
+        try {
+            pushPendingEventFiles.forEach { pushPendingEventFile ->
+                try {
+                    val file = appDirectory.file(pushPendingEventFile)
+                    val eventQueue = TrackingPushEventQueue(file)
 
-            if (eventQueue.events.isEmpty()) {
-                FileStorage.remove(pendingEventFile, appDirectory)
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pushPendingEventFile, appDirectory)
+                        return@forEach
+                    }
+
+                    eventQueue.setReady(true)
+                    eventQueue.sendEventsIfNeeded()
+
+                    if (eventQueue.events.isEmpty()) {
+                        FileStorage.remove(pushPendingEventFile, appDirectory)
+                    }
+                } catch (e: Exception) {
+                    Logger.e(TAG, "startResolvingPushPendingEvents file error: ${e.message}")
+                }
             }
+        } catch (e: Exception) {
+            Logger.e(TAG, "startResolvingPushPendingEvents error: ${e.message}")
         }
     }
 
@@ -474,8 +647,8 @@ private class InternalPolarApp(
             val domain = uri?.host
             if (domain?.endsWith(supportedBaseDomains) != true) {
 //                withContext(Dispatchers.Main) {
-                    onLinkClickHandler.onLinkClick(null, null, null)
-                    mLastListener?.onInitFinished(null, null)
+                onLinkClickHandler.onLinkClick(null, null, null)
+                mLastListener?.onInitFinished(null, null)
 //                }
                 return
             }
@@ -580,12 +753,21 @@ private class InternalPolarApp(
 
 open class PolarApp {
     open var apiKey = "invalid"
-
     open fun bind(uri: Uri?, listener: PolarInitListener?) {}
     open fun reBind(uri: Uri?, listener: PolarInitListener?) {}
+    open fun getCurrentUserSession(): UserSession? {
+        return null
+    }
+
     open fun updateUser(userID: String?, attributes: Map<String, Any?>?) {}
     open fun setGCM(fcmToken: String?) {}
     open fun trackEvent(name: String, attributes: Map<String, Any?>) {}
+    open fun trackPush(
+        userUnid: String?,
+        pushUnid: String?,
+        @PushEventModel.Action action: String?
+    ) {
+    }
 
     companion object {
         const val TAG = ">>>Polar"
